@@ -74,29 +74,68 @@
   };
   // Written parent-first, deleted child-first, so foreign keys stay happy.
   const WRITE_ORDER = ['stages', 'machines', 'cameras', 'tasks', 'roles', 'assignments'];
+  // Kept only in this browser's local storage, never in the deployed bundle
+  // (unlike the anon key) — that's what makes it worth having.
+  const TOKEN_KEY = 'swatcham-plant-token';
 
   const DB = {
     mode: 'local',
     requireAuth: false,
     client: null,
     session: null,
+    token: '',
+    _url: '', _key: '',
     _known: {},          // ids last seen in the database, to work out deletions
 
     async init() {
       this.requireAuth = !!CFG.requireAuth;
-      const url = (CFG.supabaseUrl || '').trim();
-      const key = (CFG.supabaseAnonKey || '').trim();
-      if (!url || !key || url.indexOf('YOUR-') === 0 || !window.supabase) {
+      this._url = (CFG.supabaseUrl || '').trim();
+      this._key = (CFG.supabaseAnonKey || '').trim();
+      if (!this._url || !this._key || this._url.indexOf('YOUR-') === 0 || !window.supabase) {
         this.mode = 'local';
         return this.mode;
       }
-      this.client = window.supabase.createClient(url, key, {
-        auth: { persistSession: true, autoRefreshToken: true }
-      });
+      this.token = localStorage.getItem(TOKEN_KEY) || '';
+      this._makeClient();
       this.mode = 'supabase';
       const { data } = await this.client.auth.getSession();
       this.session = data.session || null;
       return this.mode;
+    },
+
+    _makeClient() {
+      this.client = window.supabase.createClient(this._url, this._key, {
+        auth: { persistSession: true, autoRefreshToken: true },
+        global: { headers: this.token ? { 'x-plant-token': this.token } : {} }
+      });
+    },
+
+    /* ---------------- shared access token ---------------- */
+    hasToken() { return !!this.token; },
+    async checkAccess() {
+      if (!this.token) return false;
+      try {
+        const { data, error } = await this.client.rpc('check_plant_access');
+        return !error && data === true;
+      } catch (e) { return false; }
+    },
+    async trySetToken(candidate) {
+      const prev = this.token;
+      this.token = (candidate || '').trim();
+      this._makeClient();
+      const ok = await this.checkAccess();
+      if (!ok) {
+        this.token = prev;
+        this._makeClient();
+        throw new Error('That access token was not accepted.');
+      }
+      localStorage.setItem(TOKEN_KEY, this.token);
+      return true;
+    },
+    forgetToken() {
+      this.token = '';
+      localStorage.removeItem(TOKEN_KEY);
+      this._makeClient();
     },
 
     async signIn(email, password) {

@@ -27,6 +27,7 @@
       <button class="btn sm" id="btnExport">Export</button>
       <button class="btn sm" id="btnImport">Import</button>
       <button class="btn sm" id="btnSignOut" hidden>Sign out</button>
+      <button class="btn sm" id="btnLock" hidden>Lock</button>
       <input type="file" id="fileIn" accept="application/json" hidden>
     </div>
   </header>
@@ -69,6 +70,18 @@
   </div>
 </div>
 
+<!-- shown when a database is configured; the shared token gates read/write for anyone not signed in -->
+<div class="gate" id="tokenGate" hidden>
+  <div class="gate-card">
+    <div class="tag" style="color:var(--ink-3)">Swatcham Beverages</div>
+    <h2>Enter the plant access token</h2>
+    <p class="hint">Ask whoever set up this site for the shared access token. This device remembers it after you enter it once.</p>
+    <div class="f"><label for="tToken">Access token</label><input id="tToken" type="password" autocomplete="off"></div>
+    <p class="gate-err" id="tErr" hidden>That token was not accepted. Check it and try again.</p>
+    <button class="btn solid" id="tGo" style="width:100%;margin-top:10px">Continue</button>
+  </div>
+</div>
+
 <script>window.DB_DEFERRED_BOOT = true;</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
@@ -77,37 +90,61 @@
 <script>
 (async () => {
   const gate = document.getElementById('gate');
+  const tokenGate = document.getElementById('tokenGate');
   const start = async () => {
-    gate.hidden = true;
+    gate.hidden = true; tokenGate.hidden = true;
     document.getElementById('btnSignOut').hidden = !(DB.mode === 'supabase' && DB.session);
     document.getElementById('btnReload').hidden = DB.mode !== 'supabase';
+    document.getElementById('btnLock').hidden = !(DB.mode === 'supabase' && DB.hasToken());
     await window.boot();
+  };
+  const signInStep = async () => {
+    if (DB.requireAuth && !DB.session) {
+      gate.hidden = false;
+      const err = document.getElementById('gErr');
+      const go = async () => {
+        err.hidden = true;
+        try {
+          await DB.signIn(document.getElementById('gEmail').value.trim(),
+                          document.getElementById('gPass').value);
+          await start();
+        } catch (e) {
+          err.textContent = 'That email and password did not work. Check them and try again.';
+          err.hidden = false;
+        }
+      };
+      document.getElementById('gGo').onclick = go;
+      document.getElementById('gPass').onkeydown = e => { if (e.key === 'Enter') go(); };
+      document.getElementById('gEmail').focus();
+    } else {
+      await start();
+    }
   };
   try { await DB.init(); } catch (e) { console.error(e); }
 
-  if (DB.mode === 'supabase' && DB.requireAuth && !DB.session) {
-    gate.hidden = false;
-    const err = document.getElementById('gErr');
+  if (DB.mode === 'supabase' && !(await DB.checkAccess())) {
+    tokenGate.hidden = false;
+    const err = document.getElementById('tErr');
     const go = async () => {
       err.hidden = true;
       try {
-        await DB.signIn(document.getElementById('gEmail').value.trim(),
-                        document.getElementById('gPass').value);
-        await start();
+        await DB.trySetToken(document.getElementById('tToken').value);
+        tokenGate.hidden = true;
+        await signInStep();
       } catch (e) {
-        err.textContent = 'That email and password did not work. Check them and try again.';
         err.hidden = false;
       }
     };
-    document.getElementById('gGo').onclick = go;
-    document.getElementById('gPass').onkeydown = e => { if (e.key === 'Enter') go(); };
-    document.getElementById('gEmail').focus();
+    document.getElementById('tGo').onclick = go;
+    document.getElementById('tToken').onkeydown = e => { if (e.key === 'Enter') go(); };
+    document.getElementById('tToken').focus();
   } else {
-    await start();
+    await signInStep();
   }
 
   document.getElementById('btnSignOut').onclick = async () => { await DB.signOut(); location.reload(); };
   document.getElementById('btnReload').onclick = () => window.reloadFromDb();
+  document.getElementById('btnLock').onclick = () => { DB.forgetToken(); location.reload(); };
   // pick up other people's edits when you come back to the tab
   window.addEventListener('focus', () => {
     if (DB.mode === 'supabase' && !document.getElementById('dlg').open) window.reloadFromDb();

@@ -120,15 +120,40 @@ begin
   end loop;
 end $$;
 
--- Option B: open to anyone who has the site URL. Only do this if the plant
--- data is not sensitive — the anon key is visible in the browser.
+-- Option B: no per-person sign-in, gated instead by one shared static token
+-- that every visitor's browser must send as the "x-plant-token" header.
 -- Active because requireAuth is set to false for this deployment.
+--
+-- Replace REPLACE-WITH-YOUR-TOKEN below with a long random string before
+-- running this file (e.g. generate one with `openssl rand -base64 18`).
+-- Do not commit the real value to a public repo — it belongs only in this
+-- SQL editor and in what you hand out to your team. The app asks for it once
+-- per device and remembers it in that browser's local storage.
+create or replace function public.has_plant_access()
+returns boolean
+language sql
+stable
+as $$
+  select coalesce(current_setting('request.headers', true)::json->>'x-plant-token', '')
+       = 'REPLACE-WITH-YOUR-TOKEN';
+$$;
+
+-- Lets the app verify a token without needing rows in any table to check
+-- against (a plain RLS-gated select can't tell "wrong token" from "table
+-- genuinely empty" — both come back as zero rows with no error).
+create or replace function public.check_plant_access()
+returns boolean
+language sql
+stable
+as $$ select public.has_plant_access(); $$;
+grant execute on function public.check_plant_access() to anon, authenticated;
+
 do $$
 declare t text;
 begin
   foreach t in array array['stages','machines','cameras','tasks','roles','assignments','pest_flags','plant_meta'] loop
     execute format('drop policy if exists "public write" on %I', t);
-    execute format('create policy "public write" on %I for all to anon using (true) with check (true)', t);
+    execute format('create policy "public write" on %I for all to anon using (public.has_plant_access()) with check (public.has_plant_access())', t);
   end loop;
 end $$;
 

@@ -51,33 +51,57 @@ Without a database the app still works, but each person's changes stay in their
 own browser. To share one live copy across the plant:
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor**, paste all of `db/schema.sql`, run it. That creates the
-   tables, the security policies and three reporting views.
-3. Go to **Project Settings → API** and copy the **Project URL** and the
+2. Before running `db/schema.sql`, decide how people get in — see the two
+   options below — and edit the file accordingly.
+3. Open **SQL Editor**, paste the (possibly edited) `db/schema.sql`, run it.
+   That creates the tables, the security policies and four reporting views.
+4. Go to **Project Settings → API** and copy the **Project URL** and the
    **anon public** key.
-4. In GitHub: **Settings → Secrets and variables → Actions**
+5. In GitHub: **Settings → Secrets and variables → Actions**
    - Tab *Variables* → **New repository variable**
      - `SUPABASE_URL` = your project URL
-     - `REQUIRE_AUTH` = `true`
+     - `REQUIRE_AUTH` = `true` or `false` (see below)
    - Tab *Secrets* → **New repository secret**
      - `SUPABASE_ANON_KEY` = your anon public key
-5. Create the people who are allowed in: Supabase → **Authentication → Users →
-   Add user**, with an email and password each. Turn off public sign-ups under
-   *Authentication → Providers → Email*.
-6. Re-run the workflow. The site now asks for sign-in and reads and writes the
-   database.
+6. Re-run the workflow (**Actions** → *Deploy plant layout* → *Run workflow*).
 
 The first time it loads against an empty database it publishes the seeded
 layout — 13 stages and 33 machines from the printed drawing — so everyone
 starts from the same picture.
 
+### Option A — per-person sign-in
+
+Set `REQUIRE_AUTH` to `true`. Create the people who are allowed in: Supabase →
+**Authentication → Users → Add user**, with an email and password each. Turn
+off public sign-ups under *Authentication → Providers → Email*. The site asks
+for sign-in before it reads or writes anything.
+
+### Option B — one shared access token
+
+No individual accounts; instead the whole team uses one shared token, entered
+once per device. Set `REQUIRE_AUTH` to `false`, then before running
+`schema.sql`:
+
+1. Generate a long random string, e.g. `openssl rand -base64 18`.
+2. In `db/schema.sql`, replace `REPLACE-WITH-YOUR-TOKEN` (inside
+   `has_plant_access()`) with that string.
+3. **Do not commit that edited file** if the repo is public — the token only
+   belongs in the SQL editor and in whatever you hand out to your team (chat
+   message, printed slip, etc). Keep your local copy of `schema.sql`
+   unmodified/untracked, or revert the edit after running it.
+
+The site then shows a one-time "Enter the plant access token" prompt per
+device; once accepted it's remembered in that browser's local storage. This
+is weaker than Option A (anyone with the token can act as anyone else) but
+stronger than leaving the database wide open, since the token — unlike the
+anon key — never ships in the deployed bundle.
+
 ### A note on keys
 
 The anon key is visible in the browser; that is normal for Supabase. What
-protects the data is row level security. `schema.sql` ships with policies that
-allow only signed-in users, which is why `REQUIRE_AUTH` should stay `true`. If
-you would rather let anyone with the link edit, uncomment Option B in
-`schema.sql` and set `REQUIRE_AUTH` to `false`.
+actually protects the data is row level security. Without Option A's sign-in
+or Option B's token, `schema.sql`'s policies allow anyone with the anon key —
+which is anyone who loads the page — to read and write everything.
 
 ---
 
