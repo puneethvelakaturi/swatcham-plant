@@ -122,15 +122,15 @@ end $$;
 
 -- Option B: open to anyone who has the site URL. Only do this if the plant
 -- data is not sensitive — the anon key is visible in the browser.
--- Uncomment, then set requireAuth: false.
---
--- do $$
--- declare t text;
--- begin
---   foreach t in array array['stages','machines','cameras','tasks','roles','assignments','pest_flags','plant_meta'] loop
---     execute format('create policy "public write" on %I for all to anon using (true) with check (true)', t);
---   end loop;
--- end $$;
+-- Active because requireAuth is set to false for this deployment.
+do $$
+declare t text;
+begin
+  foreach t in array array['stages','machines','cameras','tasks','roles','assignments','pest_flags','plant_meta'] loop
+    execute format('drop policy if exists "public write" on %I', t);
+    execute format('create policy "public write" on %I for all to anon using (true) with check (true)', t);
+  end loop;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Handy views for reporting straight out of the database
